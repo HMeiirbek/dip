@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { CallsService } from './calls.service';
 import { CallEventsService } from './call-events.service';
+import { CallCleanupService } from './call-cleanup.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
@@ -20,6 +21,7 @@ export class CallsController {
   constructor(
     private calls: CallsService,
     private callEvents: CallEventsService,
+    private callCleanup: CallCleanupService,
   ) {}
 
   @ApiOperation({ summary: 'Create Call' })
@@ -129,8 +131,23 @@ export class CallsController {
     @Req() req: { user: { sub: string } },
     @Param('id') id: string,
   ) {
+    // Read before ending: the end event clears the "still ringing" record.
+    const ringingCalleeId = this.callCleanup.getRingingCallee(id);
     const call = await this.calls.end(id, req.user.sub);
     const participantIds: string[] = (call as any).participantIds || [];
+    const calleeJoined = participantIds.some((pid) => pid !== call.hostId);
+    if (!calleeJoined && ringingCalleeId) {
+      // Cancelled before it was answered: the callee is not a participant yet,
+      // so tell them directly or their "Incoming call" screen stays up.
+      this.callEvents.emitEnded({
+        callId: call.id,
+        callerId: call.hostId || 'unknown',
+        calleeId: ringingCalleeId,
+        reason: 'cancelled',
+        endedBy: req.user.sub,
+      });
+      return call;
+    }
     // Notify every participant that the call has ended
     for (const pid of participantIds) {
       this.callEvents.emitEnded({

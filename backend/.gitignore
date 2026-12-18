@@ -3,3 +3,5 @@ dist/
 .env
 *.log
 certs/
+.env.local
+.env.*.local

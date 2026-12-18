@@ -4,27 +4,75 @@ CREATE TYPE "ChatType" AS ENUM ('PRIVATE', 'GROUP');
 -- CreateEnum
 CREATE TYPE "PrivacyWriteMode" AS ENUM ('EVERYONE', 'CONTACTS_ONLY', 'NOBODY');
 
--- DropForeignKey
-ALTER TABLE "Report" DROP CONSTRAINT "Report_userId_fkey";
+-- CreateTable
+CREATE TABLE "User" (
+    "id" TEXT NOT NULL,
+    "username" TEXT NOT NULL,
+    "password" TEXT NOT NULL,
+    "email" TEXT,
+    "phone" TEXT,
+    "role" TEXT NOT NULL DEFAULT 'user',
+    "trustScore" INTEGER NOT NULL DEFAULT 0,
+    "isVerified" BOOLEAN NOT NULL DEFAULT false,
+    "name" TEXT,
+    "avatarUrl" TEXT,
+    "loginNotifications" BOOLEAN NOT NULL DEFAULT true,
+    "allowMessagesFrom" "PrivacyWriteMode" NOT NULL DEFAULT 'EVERYONE',
+    "deletedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
--- DropForeignKey
-ALTER TABLE "SecurityLog" DROP CONSTRAINT "SecurityLog_userId_fkey";
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
 
--- AlterTable
-ALTER TABLE "User" ADD COLUMN     "allowMessagesFrom" "PrivacyWriteMode" NOT NULL DEFAULT 'EVERYONE',
-ADD COLUMN     "avatarUrl" TEXT,
-ADD COLUMN     "deletedAt" TIMESTAMP(3),
-ADD COLUMN     "loginNotifications" BOOLEAN NOT NULL DEFAULT true,
-ADD COLUMN     "name" TEXT;
+-- CreateTable
+CREATE TABLE "Room" (
+    "id" TEXT NOT NULL,
+    "hostId" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'active',
+    "startedAt" TIMESTAMP(3),
+    "endedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
 
--- DropTable
-DROP TABLE "Blacklist";
+    CONSTRAINT "Room_pkey" PRIMARY KEY ("id")
+);
 
--- DropTable
-DROP TABLE "Report";
+-- CreateTable
+CREATE TABLE "RoomParticipant" (
+    "id" TEXT NOT NULL,
+    "roomId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "leftAt" TIMESTAMP(3),
 
--- DropTable
-DROP TABLE "SecurityLog";
+    CONSTRAINT "RoomParticipant_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Session" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "deviceInfo" TEXT,
+    "ipAddress" TEXT,
+    "refreshToken" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "CallAnalysis" (
+    "id" TEXT NOT NULL,
+    "callId" TEXT NOT NULL,
+    "mlVersion" TEXT NOT NULL,
+    "confidence" DOUBLE PRECISION NOT NULL,
+    "riskFactors" JSONB NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "CallAnalysis_pkey" PRIMARY KEY ("id")
+);
 
 -- CreateTable
 CREATE TABLE "risk_blacklist" (
@@ -47,6 +95,41 @@ CREATE TABLE "risk_reports" (
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "risk_reports_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Notification" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "type" TEXT NOT NULL,
+    "message" TEXT NOT NULL,
+    "isRead" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Notification_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "NotificationSubscription" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "endpoint" TEXT NOT NULL,
+    "p256dh" TEXT NOT NULL,
+    "auth" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "NotificationSubscription_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Message" (
+    "id" TEXT NOT NULL,
+    "senderId" TEXT NOT NULL,
+    "receiverId" TEXT NOT NULL,
+    "message" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Message_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -116,6 +199,27 @@ CREATE TABLE "Contact" (
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "Contact_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "SystemLog" (
+    "id" TEXT NOT NULL,
+    "level" TEXT NOT NULL DEFAULT 'info',
+    "message" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "SystemLog_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "MlModel" (
+    "id" TEXT NOT NULL,
+    "version" TEXT NOT NULL,
+    "accuracy" DOUBLE PRECISION NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT false,
+    "loadedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "MlModel_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -199,7 +303,28 @@ CREATE TABLE "security_codes" (
 );
 
 -- CreateIndex
+CREATE UNIQUE INDEX "User_username_key" ON "User"("username");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "User_phone_key" ON "User"("phone");
+
+-- CreateIndex
+CREATE INDEX "RoomParticipant_roomId_idx" ON "RoomParticipant"("roomId");
+
+-- CreateIndex
+CREATE INDEX "RoomParticipant_userId_idx" ON "RoomParticipant"("userId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "risk_blacklist_phone_number_key" ON "risk_blacklist"("phone_number");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "NotificationSubscription_endpoint_key" ON "NotificationSubscription"("endpoint");
+
+-- CreateIndex
+CREATE INDEX "NotificationSubscription_userId_idx" ON "NotificationSubscription"("userId");
 
 -- CreateIndex
 CREATE INDEX "chat_type_idx" ON "Chat"("type");
@@ -268,7 +393,34 @@ CREATE INDEX "moderation_call_flags_status_idx" ON "moderation_call_flags"("stat
 CREATE INDEX "security_codes_user_id_kind_idx" ON "security_codes"("user_id", "kind");
 
 -- AddForeignKey
+ALTER TABLE "Room" ADD CONSTRAINT "Room_hostId_fkey" FOREIGN KEY ("hostId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RoomParticipant" ADD CONSTRAINT "RoomParticipant_roomId_fkey" FOREIGN KEY ("roomId") REFERENCES "Room"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "RoomParticipant" ADD CONSTRAINT "RoomParticipant_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CallAnalysis" ADD CONSTRAINT "CallAnalysis_callId_fkey" FOREIGN KEY ("callId") REFERENCES "Room"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "risk_reports" ADD CONSTRAINT "risk_reports_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Notification" ADD CONSTRAINT "Notification_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "NotificationSubscription" ADD CONSTRAINT "NotificationSubscription_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_senderId_fkey" FOREIGN KEY ("senderId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Message" ADD CONSTRAINT "Message_receiverId_fkey" FOREIGN KEY ("receiverId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Chat" ADD CONSTRAINT "Chat_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -301,11 +453,11 @@ ALTER TABLE "Contact" ADD CONSTRAINT "Contact_userId_fkey" FOREIGN KEY ("userId"
 ALTER TABLE "Contact" ADD CONSTRAINT "Contact_contactUserId_fkey" FOREIGN KEY ("contactUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "call_quality_metrics" ADD CONSTRAINT "call_quality_metrics_call_id_fkey" FOREIGN KEY ("call_id") REFERENCES "Call"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "call_quality_metrics" ADD CONSTRAINT "call_quality_metrics_call_id_fkey" FOREIGN KEY ("call_id") REFERENCES "Room"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "security_logs" ADD CONSTRAINT "security_logs_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "moderation_call_flags" ADD CONSTRAINT "moderation_call_flags_call_id_fkey" FOREIGN KEY ("call_id") REFERENCES "Call"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "moderation_call_flags" ADD CONSTRAINT "moderation_call_flags_call_id_fkey" FOREIGN KEY ("call_id") REFERENCES "Room"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 

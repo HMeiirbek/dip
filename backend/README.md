@@ -8,7 +8,7 @@ Signaling server for secure voice calls. See [Backend Implementation Guide](../d
 npm install
 cp .env.example .env
 # Edit .env with DATABASE_URL and JWT_SECRET
-npx prisma migrate dev --name init
+npx prisma migrate deploy   # applies the 0_init baseline
 npm run start:dev
 ```
 

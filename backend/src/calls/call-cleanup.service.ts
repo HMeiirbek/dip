@@ -1,18 +1,40 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { CallsService } from './calls.service';
+import { CallEventsService } from './call-events.service';
 
 @Injectable()
 export class CallCleanupService implements OnModuleInit, OnModuleDestroy {
   private logger = new Logger('CallCleanupService');
   private interval?: NodeJS.Timeout;
   private isRunning = false;
-  private readonly CHECK_INTERVAL = 30000; // every 30 seconds
+  private readonly CHECK_INTERVAL = 10_000;
+  /** A call nobody picked up within this time is ended as "no-answer". */
+  static readonly RING_TIMEOUT_MS = 30_000;
+  private readonly MAX_CALL_AGE_MS = 12 * 60 * 60 * 1000;
 
-  constructor(private prisma: PrismaService) {}
+  /** callId -> calleeId for calls still ringing; the Room row only stores the host. */
+  private readonly ringingCallees = new Map<string, string>();
+
+  constructor(
+    private prisma: PrismaService,
+    private calls: CallsService,
+    private callEvents: CallEventsService,
+  ) {
+    this.callEvents.onIncoming((e) => this.ringingCallees.set(e.callId, e.calleeId));
+    this.callEvents.onAccepted((e) => this.ringingCallees.delete(e.callId));
+    this.callEvents.onRejected((e) => this.ringingCallees.delete(e.callId));
+    this.callEvents.onEnded((e) => this.ringingCallees.delete(e.callId));
+  }
+
+  /** The callee of a call that has not been answered yet, if known. */
+  getRingingCallee(callId: string) {
+    return this.ringingCallees.get(callId);
+  }
 
   async onModuleInit() {
     this.interval = setInterval(() => this.cleanupExpired(), this.CHECK_INTERVAL);
-    this.logger.log('CallCleanupService (SFU version) started');
+    this.logger.log('CallCleanupService started');
   }
 
   async onModuleDestroy() {
@@ -24,22 +46,27 @@ export class CallCleanupService implements OnModuleInit, OnModuleDestroy {
     this.isRunning = true;
 
     try {
-      const now = new Date();
-      // Clean up rooms that have no participants for more than 5 minutes (heuristic)
-      // or rooms that are active but older than 12 hours (timeout)
-      const twelveHoursAgo = new Date(now.getTime() - 12 * 60 * 60 * 1000);
+      const now = Date.now();
+
+      const unanswered = await this.calls.endUnansweredCalls(new Date(now - CallCleanupService.RING_TIMEOUT_MS));
+      for (const room of unanswered) {
+        this.callEvents.emitEnded({
+          callId: room.id,
+          callerId: room.hostId,
+          calleeId: this.ringingCallees.get(room.id) || 'unknown',
+          reason: 'no-answer',
+        });
+        this.logger.log(`Ended unanswered call ${room.id}`);
+      }
 
       const staleRooms = await this.prisma.room.findMany({
-        where: {
-          status: 'active',
-          createdAt: { lte: twelveHoursAgo },
-        },
+        where: { status: 'active', createdAt: { lte: new Date(now - this.MAX_CALL_AGE_MS) } },
+        select: { id: true },
       });
-
       for (const room of staleRooms) {
         await this.prisma.room.update({
           where: { id: room.id },
-          data: { status: 'ended', endedAt: now },
+          data: { status: 'ended', endedAt: new Date(now) },
         });
         this.logger.log(`Auto-ended stale room ${room.id}`);
       }

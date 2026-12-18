@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Call, CallStatus as CallStatusType } from '../types';
 import { CallStatus } from './CallStatus';
-import { AudioStream } from './AudioStream';
 import { CallHistoryList } from './CallHistoryList';
 import s from './CallsPanel.module.css';
 
@@ -15,7 +14,6 @@ interface CallsPanelProps {
   onAccept: () => Promise<void> | void;
   onReject: () => Promise<void> | void;
   onEnd: () => Promise<void> | void;
-  remoteStreams: Map<string, MediaStream>;
   onNavigate: (tab: any) => void;
 }
 
@@ -29,7 +27,6 @@ export const CallsPanel: React.FC<CallsPanelProps> = ({
   onAccept,
   onReject,
   onEnd,
-  remoteStreams,
   onNavigate,
 }) => {
   const isMobile = useMediaQuery('(max-width: 840px)');
@@ -61,18 +58,6 @@ export const CallsPanel: React.FC<CallsPanelProps> = ({
               onEnd={onEnd}
             />
           </div>
-
-          {remoteStreams.size > 0 && (
-            <div>
-              {Array.from(remoteStreams.entries()).map(([peerId, stream]) => (
-                <AudioStream
-                  key={peerId}
-                  stream={stream}
-                  isMuted={false}
-                />
-              ))}
-            </div>
-          )}
         </div>
       )}
     </div>

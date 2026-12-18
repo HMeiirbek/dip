@@ -5,6 +5,7 @@ import socketService from './services/socket';
 import { LoginForm } from './components/LoginForm';
 import { UserList } from './components/UserList';
 import { CallsPanel } from './components/CallsPanel';
+import { AudioStream } from './components/AudioStream';
 import { SecurityPanel } from './components/SecurityPanel';
 import { RiskPanel } from './components/RiskPanel';
 import { AdminPage } from './components/AdminPage';
@@ -420,6 +421,12 @@ export const App: React.FC = () => {
       return pc;
     } catch (e) {
       console.error('Error setting up WebRTC:', e);
+      const errorName = (e as { name?: string })?.name;
+      setErrorMessage(
+        errorName === 'NotAllowedError' || errorName === 'NotFoundError'
+          ? 'Нет доступа к микрофону. Разрешите его в браузере и попробуйте снова.'
+          : 'Не удалось подготовить звонок. Попробуйте ещё раз.',
+      );
       setCallStatus('error');
       return null;
     }
@@ -708,6 +715,8 @@ export const App: React.FC = () => {
 
     try {
       setCallStatus('calling');
+      // Show the call screen (status + hang-up) right away, like incoming calls do.
+      setActiveTab('calls');
       const callee = await getUserDetails(calleeId);
       if (callee) setRemoteUsername(callee.username);
       await startOutgoingCall(calleeId, currentUser.id);
@@ -982,6 +991,11 @@ export const App: React.FC = () => {
         {notice && <div className={s.notice}>{notice}</div>}
         {error && <div className={s.error}>{error}</div>}
 
+        {/* Remote audio lives outside the tabs so the call stays audible on every screen. */}
+        {Array.from(remoteStreams.entries()).map(([peerId, stream]) => (
+          <AudioStream key={peerId} stream={stream} isMuted={false} />
+        ))}
+
         <div className={s.contentWrap}>
           {activeTab === 'contacts' && (
             <UserList
@@ -1002,7 +1016,6 @@ export const App: React.FC = () => {
               onAccept={acceptCall}
               onReject={rejectCall}
               onEnd={endCall}
-              remoteStreams={remoteStreams}
               onNavigate={setActiveTab}
             />
           )}
