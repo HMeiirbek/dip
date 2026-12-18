@@ -3,14 +3,20 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CallsService } from './calls.service';
 import { CallEventsService } from './call-events.service';
 
+/** Reads a positive millisecond value from the environment (used by tests to shorten timeouts). */
+export function msFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 @Injectable()
 export class CallCleanupService implements OnModuleInit, OnModuleDestroy {
   private logger = new Logger('CallCleanupService');
   private interval?: NodeJS.Timeout;
   private isRunning = false;
-  private readonly CHECK_INTERVAL = 10_000;
+  private readonly CHECK_INTERVAL = msFromEnv('CALL_CLEANUP_INTERVAL_MS', 10_000);
   /** A call nobody picked up within this time is ended as "no-answer". */
-  static readonly RING_TIMEOUT_MS = 30_000;
+  static readonly RING_TIMEOUT_MS = msFromEnv('CALL_RING_TIMEOUT_MS', 30_000);
   private readonly MAX_CALL_AGE_MS = 12 * 60 * 60 * 1000;
 
   /** callId -> calleeId for calls still ringing; the Room row only stores the host. */
