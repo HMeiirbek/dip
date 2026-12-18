@@ -7,6 +7,6 @@ import { CallCleanupService } from './call-cleanup.service';
 @Module({
   controllers: [CallsController],
   providers: [CallsService, CallEventsService, CallCleanupService],
-  exports: [CallsService, CallEventsService],
+  exports: [CallsService, CallEventsService, CallCleanupService],
 })
 export class CallsModule {}

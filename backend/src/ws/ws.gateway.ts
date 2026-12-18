@@ -17,6 +17,7 @@ const wsCorsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://
 import { CallsService } from '../calls/calls.service';
 import { JwtService } from '@nestjs/jwt';
 import { CallEventsService } from '../calls/call-events.service';
+import { CallCleanupService } from '../calls/call-cleanup.service';
 import { WsPresenceService } from './ws-presence.service';
 import { SfuService } from '../sfu/sfu.service';
 
@@ -52,6 +53,10 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   server: Server;
 
   private logger = new Logger('WsGateway');
+
+  /** How long a user may stay disconnected (e.g. a network blip) before their calls are ended. */
+  private readonly DISCONNECT_GRACE_MS = 15_000;
+  private readonly pendingDisconnects = new Map<string, NodeJS.Timeout>();
 
   private emitCallEnded(callId: string, userIds: string[], reason: string, endedBy?: string | null) {
     const payload = {
@@ -110,6 +115,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private callEvents: CallEventsService,
     private presence: WsPresenceService,
     private sfuService: SfuService,
+    private callCleanup: CallCleanupService,
   ) {
     // subscribe to server-side incoming call events
     this.callEvents.onIncoming((e) => {
@@ -179,6 +185,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       this.presence.setOnline(userId, client.id);
+      this.cancelPendingDisconnect(userId);
       this.logger.log(`User ${userId} authenticated on socket ${client.id}`);
       this.broadcastOnlineUsers();
     } catch (err) {
@@ -193,6 +200,50 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.presence.clearSocket(client.id);
       this.logger.log(`User ${userId} disconnected`);
       this.broadcastOnlineUsers();
+      if (!this.presence.getSocketIdByUserId(userId)) {
+        this.scheduleDisconnectCleanup(userId);
+      }
+    }
+  }
+
+  private cancelPendingDisconnect(userId: string) {
+    const timer = this.pendingDisconnects.get(userId);
+    if (timer) {
+      clearTimeout(timer);
+      this.pendingDisconnects.delete(userId);
+    }
+  }
+
+  private scheduleDisconnectCleanup(userId: string) {
+    this.cancelPendingDisconnect(userId);
+    const timer = setTimeout(() => {
+      this.pendingDisconnects.delete(userId);
+      if (this.presence.getSocketIdByUserId(userId)) return; // came back in time
+      void this.endCallsOfDisconnectedUser(userId);
+    }, this.DISCONNECT_GRACE_MS);
+    timer.unref?.();
+    this.pendingDisconnects.set(userId, timer);
+  }
+
+  private async endCallsOfDisconnectedUser(userId: string) {
+    try {
+      const ended = await this.callsService.endActiveCallsForUser(userId);
+      for (const room of ended) {
+        const calleeId =
+          room.participantIds.find((id) => id !== room.hostId) ||
+          this.callCleanup.getRingingCallee(room.id) ||
+          'unknown';
+        this.callEvents.emitEnded({
+          callId: room.id,
+          callerId: room.hostId,
+          calleeId,
+          reason: 'peer-disconnected',
+          endedBy: userId,
+        });
+        this.logger.log(`Ended call ${room.id}: user ${userId} disconnected`);
+      }
+    } catch (err) {
+      this.logger.error(`Failed to end calls of disconnected user ${userId}: ${err?.message || err}`);
     }
   }
 

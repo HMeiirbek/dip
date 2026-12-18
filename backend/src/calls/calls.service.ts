@@ -144,6 +144,50 @@ export class CallsService {
     return { ...updated, participantIds: room.participants.map(p => p.userId) };
   }
 
+  /**
+   * Ends every active room the user is still in (used when their socket is gone for good).
+   * Returns only the rooms this call actually ended, so callers notify each peer once.
+   */
+  async endActiveCallsForUser(userId: string) {
+    const rooms = await this.prisma.room.findMany({
+      where: {
+        status: 'active',
+        participants: { some: { userId, leftAt: null } },
+      },
+      include: { participants: { select: { userId: true } } },
+    });
+
+    return this.endRooms(rooms);
+  }
+
+  /** Ends active rooms older than `cutoff` that nobody but the host ever joined. */
+  async endUnansweredCalls(cutoff: Date) {
+    const candidates = await this.prisma.room.findMany({
+      where: { status: 'active', createdAt: { lte: cutoff } },
+      include: { participants: { select: { userId: true } } },
+    });
+    const unanswered = candidates.filter((room) =>
+      room.participants.every((p) => p.userId === room.hostId),
+    );
+
+    return this.endRooms(unanswered);
+  }
+
+  private async endRooms(rooms: Array<{ id: string; hostId: string; participants: { userId: string }[] }>) {
+    const ended: Array<{ id: string; hostId: string; participantIds: string[] }> = [];
+    for (const room of rooms) {
+      // Guard on status so a concurrent hang-up is not ended (and announced) twice.
+      const { count } = await this.prisma.room.updateMany({
+        where: { id: room.id, status: 'active' },
+        data: { status: 'ended', endedAt: new Date() },
+      });
+      if (count > 0) {
+        ended.push({ id: room.id, hostId: room.hostId, participantIds: room.participants.map((p) => p.userId) });
+      }
+    }
+    return ended;
+  }
+
 
   async checkNumber(phoneNumber: string) {
     const normalized = phoneNumber?.trim();

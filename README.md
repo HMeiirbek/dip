@@ -61,8 +61,16 @@ docker-compose up -d postgres
 cd backend
 npm install
 npm run prisma:generate
-npm run prisma:migrate:dev
+npx prisma migrate deploy
 npm run start:dev
+```
+
+Migrations start from a single baseline, `prisma/migrations/0_init`, generated from `schema.prisma`.
+A database created before the baseline (for example with `prisma db push`) already has these tables:
+mark the baseline as applied once instead of running it:
+
+```bash
+npx prisma migrate resolve --applied 0_init
 ```
 
 ### 4. Start Frontend
