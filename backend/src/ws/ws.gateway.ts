@@ -17,7 +17,7 @@ const wsCorsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://
 import { CallsService } from '../calls/calls.service';
 import { JwtService } from '@nestjs/jwt';
 import { CallEventsService } from '../calls/call-events.service';
-import { CallCleanupService } from '../calls/call-cleanup.service';
+import { CallCleanupService, msFromEnv } from '../calls/call-cleanup.service';
 import { WsPresenceService } from './ws-presence.service';
 import { SfuService } from '../sfu/sfu.service';
 
@@ -55,7 +55,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private logger = new Logger('WsGateway');
 
   /** How long a user may stay disconnected (e.g. a network blip) before their calls are ended. */
-  private readonly DISCONNECT_GRACE_MS = 15_000;
+  private readonly DISCONNECT_GRACE_MS = msFromEnv('CALL_DISCONNECT_GRACE_MS', 15_000);
   private readonly pendingDisconnects = new Map<string, NodeJS.Timeout>();
 
   private emitCallEnded(callId: string, userIds: string[], reason: string, endedBy?: string | null) {
